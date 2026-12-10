@@ -42,9 +42,12 @@ async function compileOnce(text, budgetMs) {
   }
 
   if (rule) {
-    // Only cache durable compiles (don't lock in a transient fallback failure)
-    cache.set(text, rule);
-    if (cache.size > 5000) cache.delete(cache.keys().next().value);
+    // When OpenAI is enabled, only cache LLM compiles so a transient parser fallback doesn't
+    // stick for future nights; when offline, cache parser compiles normally.
+    if (!useLlmFirst || rule.how === 'llm') {
+      cache.set(text, rule);
+      if (cache.size > 5000) cache.delete(cache.keys().next().value);
+    }
     return rule;
   }
 

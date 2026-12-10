@@ -18,16 +18,24 @@ function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let tooLarge = false;
     req.on('data', (c) => {
       size += c.length;
       if (size > MAX_BODY) {
-        reject(Object.assign(new Error('too large'), { tooLarge: true }));
-        req.destroy();
+        tooLarge = true;
+        chunks.length = 0;
+        if (size > 10 * MAX_BODY) {
+          reject(Object.assign(new Error('too large'), { tooLarge: true }));
+          req.destroy();
+        }
         return;
       }
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => {
+      if (tooLarge) return reject(Object.assign(new Error('too large'), { tooLarge: true }));
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
     req.on('error', reject);
   });
 }
@@ -65,6 +73,9 @@ export function createServer() {
 
 // Start only when run directly (tests import createServer).
 if (import.meta.url === `file://${process.argv[1]}`) {
+  // Never crash the single in-memory instance on an unexpected async error during the 48h window.
+  process.on('unhandledRejection', (err) => console.error('unhandledRejection', err));
+  process.on('uncaughtException', (err) => console.error('uncaughtException', err));
   const port = Number(process.env.PORT) || 3000;
   createServer().listen(port, '0.0.0.0', () => console.log(`night-watch listening on ${port}`));
 }
