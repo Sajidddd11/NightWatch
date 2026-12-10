@@ -7,7 +7,7 @@
 import { FEATURES } from '../features.js';
 import { expandParens, itemValue, ENUM_WORDS } from './text.js';
 
-export class ParseError extends Error {}
+export class ParseError extends Error { }
 
 const num = (s) => Number(s);
 const NUM = '(-?\\d+)';

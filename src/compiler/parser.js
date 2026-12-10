@@ -130,7 +130,7 @@ class CondParser {
   }
 
   list(sep, items) {
-    for (;;) {
+    for (; ;) {
       const n = this.nextSep(sep);
       if (n) {
         this.eat(n);
