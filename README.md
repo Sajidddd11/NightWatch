@@ -4,7 +4,7 @@ HTTP service for the Byte City Bank "Night Watch" problem: `GET /health` and `PO
 It keeps per-night state (balances, holds, freezes, history), puts events back in order,
 reads English fraud rules, and answers every event synchronously.
 
-**Live URL:** _(fill in after deploy)_  **Commit:** _(fill in `git rev-parse HEAD`)_
+**Live URL:** https://hackathon-nightwatch-77olja-21f27c-187-53-141-244.sslip.io
 
 ## Tech stack
 - Node.js 22, plain ES modules, **no runtime dependencies** (`node:http` only)
@@ -36,18 +36,18 @@ Run **one** instance only: sessions live in process memory.
 | `src/features.js` | the keyword table's `f.*` features as data + one generic evaluator |
 | `src/facts.js` | `event.*`, built-in facts, feature lookup |
 | `src/evaluate.js` | rule conditions with strict operators (missing/type-mismatch → false) |
-| `src/compiler/` | English rule text → rule AST (`text.js` masking, `parser.js` structure/outcome, `atoms.js` clause → keyword, `llm.js` optional fallback) |
+| `src/compiler/` | English rule text → rule AST (`llm.js` OpenAI compiler with full verbatim keyword table + outcome cross-check, `parser.js` / `atoms.js` / `text.js` deterministic parser fallback) |
 
 Key behaviours
 - A night is processed strictly in `seq` order. Early events are held until their turn; a seq that never arrives is given up after `gap_timeout_ms`, a late copy gets `409 STALE_SEQ`.
 - One event of a night runs at a time, so concurrent withdrawals can never overdraw an account.
 - Duplicates (same seq, same payload ignoring `received_at`) get the stored response; a different payload gets `409 PAYLOAD_MISMATCH`.
-- Rules are compiled by a deterministic parser built around the "how the desk speaks" conventions. A rule it cannot read falls back to an optional LLM call (only if `OPENAI_API_KEY` is set); if that also fails the rule never matches (the night still works).
+- Rule compilation uses a hybrid pipeline with in-flight deduplication and per-text caching: when `OPENAI_API_KEY` is configured, rules compile via OpenAI (using the full verbatim keyword table in a cached system prompt, deterministic outcome verification, and a dynamic timeout budget that guarantees responses stay inside the 8s limit), falling back automatically to the built-in deterministic parser on any timeout or error. Without an API key, it runs purely on the deterministic parser.
 
 Assumptions where the statement is silent (see `SPEC_CHECKLIST.md`)
 - Several matched rules: most severe decision wins (DECLINE > HOLD > APPROVE); `reason_codes` are the distinct non-`NONE` reasons of the matched rules in evaluation order.
 - Duplicate detection ignores `received_at`.
 
 ## AI models / coding assistants used
-- **Antigravity** coding agent (Claude Sonnet 5.5) was used to plan, write code and tests, under the team's direction.
-- The optional runtime fallback calls an OpenAI chat model (`OPENAI_MODEL`, default `gpt-4.1-mini`) only if an API key is configured; the deployed core does not need it.
+- **Antigravity** coding agent (Claude Sonnet 5.5, Claude Opus 5.5, and Gemini models) was used for planning, implementation, auditing, and writing tests under the team's direction.
+- At runtime, rule compilation uses the OpenAI Chat Completions API (`OPENAI_MODEL`, default `gpt-4.1-mini`) when `OPENAI_API_KEY` is set, with a hand-written deterministic parser as instant fallback.

@@ -98,8 +98,8 @@ class CondParser {
   }
 
   isOrMore(k) {
-    // "or" is part of a threshold ("50000 Taka or more") and not a connector
-    return this.w[k] === 'or' && /^(?:more|less|fewer|greater|higher|lower|above|below)$/.test(this.w[k + 1] || '');
+    // "or" is part of a threshold ("50000 Taka or more", "greater than or equal to") and not a connector
+    return this.w[k] === 'or' && /^(?:more|less|fewer|greater|higher|lower|above|below|equal)$/.test(this.w[k + 1] || '');
   }
 
   // "…before this one, including this one, is 3 or more": a comma followed by a participle/verb
