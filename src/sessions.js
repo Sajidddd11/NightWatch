@@ -91,7 +91,9 @@ async function pump(s) {
       const item = s.buffer.get(s.nextSeq);
       let resp;
       try {
-        resp = await processEvent(s, item.ev);
+        const elapsed = Date.now() - item.arrivedAt;
+        const budgetMs = Math.max(1200, Math.min(5200, 6400 - elapsed));
+        resp = await processEvent(s, item.ev, budgetMs);
       } catch (e) {
         console.error('processEvent failed', e);
         resp = err(500, 'INTERNAL_ERROR');
@@ -144,7 +146,7 @@ export async function handleDecide(text) {
 
   let resolve;
   const promise = new Promise((r) => { resolve = r; });
-  s.buffer.set(ev.seq, { ev, hash, promise, resolve });
+  s.buffer.set(ev.seq, { ev, hash, promise, resolve, arrivedAt: Date.now() });
   pump(s);
   armTimer(s);
   return promise;
@@ -153,7 +155,7 @@ export async function handleDecide(text) {
 // Forget nights that have been idle for a long time (memory hygiene for the 48h window).
 setInterval(() => {
   const cutoff = Date.now() - 12 * 3600 * 1000;
-  for (const [id, s] of sessions) if (s.touched < cutoff && !s.running) sessions.delete(id);
+  for (const [id, s] of sessions) if (s.touched < cutoff && !s.running && s.buffer.size === 0 && !s.timer) sessions.delete(id);
 }, 600_000).unref();
 
 // Test helper.

@@ -47,11 +47,11 @@ export function comparison(a, ctx, kind = 'any') {
     const tv = typedValue(m[1], ctx);
     if (tv) return { op: 'neq', value: tv.v };
   }
-  // numeric thresholds
+  // numeric thresholds (check "greater/less than or equal to" BEFORE "equal to")
   if ((m = new RegExp(`${NUM}\\s*${UNIT}${AGO}\\s+or\\s+(?:more|greater|higher|above)`).exec(a))) return { op: 'gte', value: num(m[1]) };
   if ((m = new RegExp(`${NUM}\\s*${UNIT}${AGO}\\s+or\\s+(?:less|fewer|lower|below)`).exec(a))) return { op: 'lte', value: num(m[1]) };
-  if ((m = new RegExp(`(?:at least|a minimum of|no less than)\\s+${NUM}`).exec(a))) return { op: 'gte', value: num(m[1]) };
-  if ((m = new RegExp(`(?:no more than|at most|a maximum of)\\s+${NUM}`).exec(a))) return { op: 'lte', value: num(m[1]) };
+  if ((m = new RegExp(`(?:at least|a minimum of|no less than|greater than or equal to|more than or equal to)\\s+${NUM}`).exec(a))) return { op: 'gte', value: num(m[1]) };
+  if ((m = new RegExp(`(?:no more than|at most|a maximum of|less than or equal to|fewer than or equal to)\\s+${NUM}`).exec(a))) return { op: 'lte', value: num(m[1]) };
   if ((m = new RegExp(`(?:more than|greater than|exceeds?|higher than)\\s+${NUM}`).exec(a))) return { op: 'gt', value: num(m[1]) };
   if ((m = new RegExp(`(?:less than|fewer than|lower than)\\s+${NUM}`).exec(a))) return { op: 'lt', value: num(m[1]) };
   // equality
@@ -78,13 +78,21 @@ for (const n of [20, 30, 45, 60]) FILTER_TAG[`failed_logins_${n}m`] = 'failed';
 const CATALOG = [...FEATURES.entries()].map(([fname, spec]) => ({
   fname,
   agg: spec.agg,
+  key: spec.key,
   types: [...spec.types].sort().join(','),
   win: spec.win,
   cur: !!spec.cur,
   tag: FILTER_TAG[fname.slice(2)],
 }));
 
-const OUT_GROUP = 'BILL_PAY,CARD_TXN,MFS_CASHOUT,TRANSFER';
+function detectKey(t) {
+  if (/\b(?:same|this|the) device\b|\bfrom the same device\b|\bon the same device\b/.test(t) && !/different devices/.test(t)) return 'device';
+  if (/\b(?:same|this|the) card\b|\bby the (?:same )?card\b|\bon the (?:same )?card\b/.test(t)) return 'card';
+  if (/\b(?:same|this) payee\b|\bto the (?:same )?payee\b|\bsame counterparty\b/.test(t)) return 'payee';
+  if (/\b(?:same|this|the) customer\b|\bby the (?:same )?customer\b|\bcustomer'?s?\b/.test(t) && !/different customers/.test(t)) return 'customer';
+  if (/\b(?:same|this|the) account\b|\bfrom (?:the |this )?(?:same )?account\b|\baccount'?s?\b/.test(t) && !/different (?:sender )?accounts/.test(t)) return 'account';
+  return undefined;
+}
 
 function detectTypes(a) {
   const types = new Set();
@@ -120,9 +128,11 @@ function featureFrame(a) {
   }
   const hasAgo = /\bminutes?\s+(?:ago|since)\b|\bsince\b.*\b(?:last|latest)\b|\bago\b/.test(t);
 
-  let cur = false;
-  const curRe = /\b(?:including|counting|and|plus|with)\s+(?:this|the current)\s+(?:one|event|payment|transfer|cash-?out|transaction|card payment|bill payment)(?:\s+itself)?|\bthis one (?:included|counts|too)\b|\bincluding (?:it|the current one)\b/;
-  if (curRe.test(t)) { cur = true; t = t.replace(curRe, ' '); }
+  let cur = null;
+  const curNoRe = /\b(?:the current event does not count|current event does not count|not counting (?:this|the current) (?:one|event)|excluding (?:this|the current) (?:one|event))\b/;
+  const curYesRe = /\b(?:the current event also counts(?: if it qualifies)?|current event also counts|current event counts|including (?:this|the current) (?:one|event|payment|transfer|cash-?out|transaction|card payment|bill payment)(?:\s+itself)?|counting (?:this|the current) (?:one|event|payment|transfer|cash-?out|transaction|card payment|bill payment)(?:\s+itself)?|this one (?:included|counts|too)|including (?:it|the current one))\b/;
+  if (curNoRe.test(t)) { cur = false; t = t.replace(curNoRe, ' '); }
+  else if (curYesRe.test(t)) { cur = true; t = t.replace(curYesRe, ' '); }
 
   if (win === undefined && !hasAgo && !/\b(?:last|latest|most recent|previous)\b.*\b(?:memo|method|device)\b|\bmemo\b.*\b(?:last|latest|previous)\b/.test(t)) return null;
 
@@ -150,13 +160,24 @@ function featureFrame(a) {
   else if (/\b(?:largest|biggest|highest|maximum|greatest)\b/.test(t)) agg = 'max';
   else if (/\b(?:different|distinct|unique|separate)\b/.test(t)) agg = 'distinct';
 
-  const cands = CATALOG.filter((c) => c.agg === agg && c.types === types && (agg === 'mins' || agg === 'latest' || c.win === win));
+  const key = detectKey(t);
+  let cands = CATALOG.filter((c) => c.agg === agg && c.types === types && (agg === 'mins' || agg === 'latest' || c.win === win));
+  if (key && cands.length > 0) {
+    const byKey = cands.filter((c) => c.key === key);
+    // If the text explicitly named a key (e.g. device vs customer), enforce it so a non-existent
+    // key/window combination resolves as an undefined (missing) feature rather than the wrong key.
+    if (byKey.length > 0 || (agg !== 'mins' && agg !== 'latest')) cands = byKey;
+  }
   let pick = cands.filter((c) => c.tag === tag);
   if (pick.length === 0 && !tag) pick = cands.filter((c) => c.tag === undefined);
   if (pick.length === 0) pick = cands.filter((c) => c.tag === tag || c.tag === undefined);
   if (pick.length > 1) {
-    const byCur = pick.filter((c) => c.cur === cur);
+    const wantCur = cur === null ? false : cur;
+    const byCur = pick.filter((c) => c.cur === wantCur);
     if (byCur.length) pick = byCur;
+  }
+  if (pick.length === 1 && cur !== null && pick[0].cur !== cur && agg !== 'mins' && agg !== 'latest') {
+    pick = [];
   }
   if (pick.length > 1 && agg === 'latest') {
     // memo of transfers vs transfers-or-cash-outs is already separated by `types`; method/device are unique
@@ -231,7 +252,10 @@ export function parseAtom(raw, ctx) {
   }
 
   // ---- built-in transaction facts ----------------------------------------------------------
-  if (/percent(?:age)?|%/.test(a) && /monthly|average/.test(a)) return numericAtom('txn.amount_pct_of_monthly_avg', a, ctx);
+  if (/percent(?:age)?|%/.test(a)) {
+    if (/monthly|average/.test(a)) return numericAtom('txn.amount_pct_of_monthly_avg', a, ctx);
+    throw new ParseError(`unsupported percentage fact: ${a}`);
+  }
   if (/(?:home|usual) (?:city|district|location|geo|area|town)|away from (?:home|their usual)|outside (?:of )?(?:their|the customer's|his|her) (?:home|usual)|from home/.test(a) && !/home geo is|customer's home (?:city|district) is/.test(a)) {
     return boolAtom('txn.geo_is_home', !/away from|outside|\bnot\b|never/.test(a), a, ctx);
   }
@@ -260,13 +284,18 @@ export function parseAtom(raw, ctx) {
     if ((m = /\b(18-25|26-35|36-45|46-59|60\+)/.exec(a))) {
       return { fact: 'event.customer.age_band', op: /\bnot\b|other than/.test(a) ? 'neq' : 'eq', value: m[1] };
     }
-    if (/60 or more|60 and (?:over|above)|over 60|at least 60/.test(a)) return { fact: 'event.customer.age_band', op: 'eq', value: '60+' };
+    if (/60 or more|60 and (?:over|above)|over 60|at least 60/.test(a)) return { fact: 'event.customer.age_band', op: /\bnot\b|other than/.test(a) ? 'neq' : 'eq', value: '60+' };
+    if (/18 to 25/.test(a)) return { fact: 'event.customer.age_band', op: /\bnot\b|other than/.test(a) ? 'neq' : 'eq', value: '18-25' };
+    if (/26 to 35/.test(a)) return { fact: 'event.customer.age_band', op: /\bnot\b|other than/.test(a) ? 'neq' : 'eq', value: '26-35' };
+    if (/36 to 45/.test(a)) return { fact: 'event.customer.age_band', op: /\bnot\b|other than/.test(a) ? 'neq' : 'eq', value: '36-45' };
+    if (/46 to 59/.test(a)) return { fact: 'event.customer.age_band', op: /\bnot\b|other than/.test(a) ? 'neq' : 'eq', value: '46-59' };
     throw new ParseError(`age band not understood: ${a}`);
   }
   if (/home (?:city|district|geo|location)|usual (?:city|district)/.test(a) && /\u27e6q|\u27e6l/.test(a)) return stringAtom('event.customer.home_geo', a, ctx);
 
   // ---- event type ----------------------------------------------------------------------------
-  if ((m = /\b(?:it is|it's|this is|the event is|the payment is) an? (transfer|mfs cash-?out|cash-?out|card payment|bill payment)\b/.exec(a)) && !/payee/.test(a)) {
+  if (/\bevent type\b/.test(a)) return stringAtom('event.type', a, ctx);
+  if ((m = /\b(?:it is|it's|this is|the event is|the payment is|the transaction is) an? (transfer|mfs cash-?out|cash-?out|card payment|bill payment)\b/.exec(a)) && !/payee/.test(a)) {
     const t = { transfer: 'TRANSFER', 'card payment': 'CARD_TXN', 'bill payment': 'BILL_PAY' }[m[1]] || 'MFS_CASHOUT';
     return { fact: 'event.type', op: /\bnot\b/.test(a) ? 'neq' : 'eq', value: t };
   }

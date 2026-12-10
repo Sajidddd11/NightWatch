@@ -15,7 +15,7 @@ export const ENUM_WORDS = new Map([
   ['18-25', '18-25'], ['26-35', '26-35'], ['36-45', '36-45'], ['46-59', '46-59'], ['60+', '60+'],
 ]);
 
-const ITEM = '(?:\\u27e6q\\d+\\u27e7|-?\\d+|true|false|null|npsb|beftn|rtgs|internal|student|salaried|business|elderly|expat_family|general|online|pos|18-25|26-35|36-45|46-59|60\\+)';
+const ITEM = '(?:\\u27e6q\\d+\\u27e7|-?\\d+|true|false|null|npsb|beftn|rtgs|internal|student|salaried|business|elderly|expat family|expat_family|general|online|pos|18-25|26-35|36-45|46-59|60\\+)';
 const SEP = '(?:\\s*,\\s*(?:and\\s+|or\\s+)?|\\s+and\\s+|\\s+or\\s+)';
 const LIST = `${ITEM}(?:${SEP}${ITEM})*`;
 
@@ -67,8 +67,9 @@ export function preprocess(raw) {
     lists.push({ kind, items: splitItems(body, quotes) });
     return ` ${OPEN}l${lists.length - 1}${CLOSE} `;
   };
-  s = s.replace(new RegExp(`\\bcontains any of these,?\\s*ignoring case\\s*:?\\s*(${LIST})`, 'g'), addList('CONTAINS'));
-  s = s.replace(new RegExp(`\\b(?:is|are) none of(?: these| the following| the values)?\\s*:?\\s*(${LIST})`, 'g'), addList('NONEOF'));
+  s = s.replace(new RegExp(`\\bcontains any of(?: these| the following)?,?\\s*ignoring case\\s*:?\\s*(${LIST})`, 'g'), addList('CONTAINS'));
+  s = s.replace(new RegExp(`\\bcontains any of\\s*:?\\s*(${LIST})\\s*\\u27e6p\\d+\\u27e7`, 'g'), addList('CONTAINS'));
+  s = s.replace(new RegExp(`\\b(?:is|are) (?:none of|not one of)(?: these| the following| the values)?\\s*:?\\s*(${LIST})`, 'g'), addList('NONEOF'));
   s = s.replace(new RegExp(`\\b(?:is|are) one of(?: these| the following| the values)?\\s*:?\\s*(${LIST})`, 'g'), addList('ONEOF'));
 
   return { text: s.replace(/\s+/g, ' ').trim(), quotes, parens, lists };
@@ -90,7 +91,7 @@ export function itemValue(tok, quotes) {
   if (tok === 'false') return false;
   if (tok === 'null') return null;
   if (/^-?\d+$/.test(tok)) return Number(tok);
-  return ENUM_WORDS.get(tok) ?? tok.toUpperCase();
+  return ENUM_WORDS.get(tok.replace(/ /g, '_')) ?? tok.toUpperCase();
 }
 
 /** Put the content of (...) groups back into the text (used when matching fact phrases). */

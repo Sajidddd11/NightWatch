@@ -15,22 +15,22 @@ const ack = () => ({
 const SEVERITY = { APPROVE: 0, HOLD: 1, DECLINE: 2 };
 
 /** Compile a ruleset; returns null on failure (caller answers 422 / keeps old rules). */
-async function tryCompile(rules) {
+async function tryCompile(rules, budgetMs) {
   try {
-    return await compileRuleset(rules);
+    return await compileRuleset(rules, budgetMs);
   } catch (e) {
     console.error('compile failed:', e.message);
     return null;
   }
 }
 
-export async function processEvent(s, ev) {
+export async function processEvent(s, ev, budgetMs) {
   const t = parseTs(ev.ts);
   let resp;
 
   switch (ev.type) {
     case 'SESSION_START': {
-      const rs = await tryCompile(ev.config.rules);
+      const rs = await tryCompile(ev.config.rules, budgetMs);
       if (rs) {
         s.ruleset = rs;
         resp = ack();
@@ -43,7 +43,7 @@ export async function processEvent(s, ev) {
       break;
     }
     case 'RULES_UPDATE': {
-      const rs = await tryCompile(ev.rules);
+      const rs = await tryCompile(ev.rules, budgetMs);
       if (!rs) return { status: 422, body: { error: 'COMPILATION_FAILED' } };
       s.ruleset = rs;
       resp = ack();

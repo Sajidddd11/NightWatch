@@ -19,7 +19,7 @@ const REASONS = [
 
 const DECISION_RE = /\b(approve|hold|decline)\s+(?:it|this|the (?:transaction|payment|transfer|event|request|cash-?out))\b(?:\s+(?:for|pending)\s+(?:the\s+)?(?:analysts?|analyst review|review|manual review))?/g;
 
-function extractOutcome(text) {
+export function extractOutcome(text) {
   let s = text;
   const found = [...s.matchAll(DECISION_RE)];
   if (found.length === 0) throw new ParseError('no decision found');

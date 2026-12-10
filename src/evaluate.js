@@ -14,9 +14,9 @@ function leaf(node, ctx) {
 
   switch (op) {
     case 'eq':
-      return typeof f === typeof value && f === value;
+      return value !== null && typeof f !== 'object' && typeof f === typeof value && f === value;
     case 'neq':
-      return typeof f === typeof value && f !== value;
+      return value !== null && typeof f !== 'object' && typeof f === typeof value && f !== value;
     case 'gt': return isNum(f) && isNum(value) && f > value;
     case 'gte': return isNum(f) && isNum(value) && f >= value;
     case 'lt': return isNum(f) && isNum(value) && f < value;
