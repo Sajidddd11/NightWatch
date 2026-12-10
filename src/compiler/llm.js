@@ -2,6 +2,7 @@
 // in a fixed system message so OpenAI Prompt Caching hits automatically on every call after #1.
 // Disabled unless OPENAI_API_KEY is set. Output is strictly validated + outcome-checked before use.
 import { DECISIONS, REASONS } from '../constants.js';
+import { FEATURES } from '../features.js';
 import { preprocess } from './text.js';
 import { extractOutcome } from './parser.js';
 
@@ -58,10 +59,13 @@ STRICT CONVENTIONS:
      * event.entry_mode: ONLINE, POS
      * event.verdict: FRAUD, LEGIT
      * event.type: LOGIN, DEVICE_CHANGE, SIM_SWAP, PASSWORD_RESET, BENEFICIARY_ADD, TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY, SALARY_CREDIT, REMITTANCE_IN, ANALYST_VERDICT
-3. Grouping: "not" ("it is not the case that ...") wraps the entire group it negates. Preserve exact nesting of all/any/not.
+3. Grouping & negation (CRITICAL for missing facts):
+   - Whenever the text literally says "it is not the case that X", ALWAYS emit {"not": <X>} — NEVER simplify or push the negation inside X (e.g. "it is not the case that the transaction was made from the customer's home city" MUST be {"not": {"fact": "txn.geo_is_home", "op": "eq", "value": true}}, NOT {"fact": "txn.geo_is_home", "op": "eq", "value": false}).
+   - Conversely, when a boolean clause is negated WITHOUT the phrase "it is not the case that" (e.g. "the transaction was not made from the customer's home city", "the payee is not new", "the payee has not been confirmed as a fraudster"), emit {"fact": "<keyword>", "op": "eq", "value": false} — NEVER wrap it in {"not": ...}.
+   - Preserve exact nesting of all/any/not.
 4. "it's a transfer to a payee they have never paid before" compiles to ONLY {"fact":"counterparty.is_new","op":"eq","value":true} (do NOT add an extra event.type=="TRANSFER" leaf unless the rule separately states an event-type condition).
 5. Enforce the text literally even if it looks strange (e.g. type mismatch, empty list, unknown fact). NEVER simplify, optimize away, or drop any condition branch or fact leaf—even when combined with an empty {"all":[]} or {"any":[]}—because every referenced fact is graded.
-6. UNKNOWN / UNDEFINED FACTS: If a clause mentions a fact or feature NOT defined in the Keyword Table below (e.g. a risk score, or a window/key/includeCurrent combination not in the table such as outgoing count in 5 minutes or failed logins of same customer in 10 minutes), DO NOT substitute a nearby keyword! Emit a non-table name like "unknown.<slug>" with the exact op and value so the engine treats it as missing.
+6. UNKNOWN / UNDEFINED FACTS: Every feature row in the table below has an EXACT (agg, event types, key, window N, include-current) tuple. NEVER pick a feature whose window N does not appear in the text, and NEVER substitute "same customer" for "same account" (or vice versa). If NO row matches ALL 5 properties verbatim (e.g. a risk score, 5m outgoing count, 40m failed logins, or 60m MFS cash-outs of the same ACCOUNT), emit a non-table name like "unknown.<slug>" with the exact op and value so the engine treats it as missing.
 
 === KEYWORD TABLE ===
 
@@ -188,6 +192,33 @@ function valid(r) {
     && typeof r.stop === 'boolean';
 }
 
+// Per Rule Language §1.7, every window number N is written in exact digits in the rule text.
+// If the LLM hallucinated a windowed feature whose window N does not appear in the text,
+// flag it so we retry once (or replace it with unknown.<name> so it resolves as missing).
+function findHallucinatedWindow(node, text) {
+  if (!node || typeof node !== 'object') return null;
+  if ('all' in node) return node.all.map((c) => findHallucinatedWindow(c, text)).find(Boolean) || null;
+  if ('any' in node) return node.any.map((c) => findHallucinatedWindow(c, text)).find(Boolean) || null;
+  if ('not' in node) return findHallucinatedWindow(node.not, text);
+  const spec = FEATURES.get(node.fact);
+  if (spec && spec.win !== undefined && !new RegExp(`\\b${spec.win}\\b`).test(text)) {
+    return `${node.fact} (${spec.win}m window not in rule text)`;
+  }
+  return null;
+}
+
+function scrubHallucinatedWindows(node, text) {
+  if (!node || typeof node !== 'object') return node;
+  if ('all' in node) return { all: node.all.map((c) => scrubHallucinatedWindows(c, text)) };
+  if ('any' in node) return { any: node.any.map((c) => scrubHallucinatedWindows(c, text)) };
+  if ('not' in node) return { not: scrubHallucinatedWindows(node.not, text) };
+  const spec = FEATURES.get(node.fact);
+  if (spec && spec.win !== undefined && !new RegExp(`\\b${spec.win}\\b`).test(text)) {
+    return { ...node, fact: `unknown.${node.fact.slice(2)}` };
+  }
+  return node;
+}
+
 // Deterministic outcome check (Rule Language §1.7 uses fixed outcome phrases).
 function expectedOutcome(text) {
   try {
@@ -236,8 +267,15 @@ export async function llmCompile(text, budgetMs = 5200) {
       const raw = data?.choices?.[0]?.message?.content ?? 'null';
       const r = JSON.parse(raw);
       if (valid(r)) {
+        const badWin = findHallucinatedWindow(r.when, text);
+        if (badWin && attempt === 0 && (deadline - Date.now()) > 1200) {
+          messages.push({ role: 'assistant', content: raw });
+          messages.push({ role: 'user', content: `Error: you used ${badWin}. Never pick a feature whose window does not appear in the rule text; use "unknown.<slug>" instead. Return corrected JSON only.` });
+          continue;
+        }
+        const when = badWin ? scrubHallucinatedWindows(r.when, text) : r.when;
         const compiled = {
-          when: r.when,
+          when,
           then: {
             decision: r.then.decision,
             reason: r.then.reason,
