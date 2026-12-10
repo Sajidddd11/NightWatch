@@ -208,7 +208,7 @@ test('priority tie-break by code-point id, multiple matched rules combine severi
   const r = await post(transfer(s, 2, 1, 500));
   assert.equal(r.body.decision, 'DECLINE'); // DECLINE > HOLD
   assert.deepEqual(r.body.matched_rules, ['R-a', 'R-b', 'R-c']); // R-a before R-b (tie-break), stops at R-c
-  assert.deepEqual(r.body.reason_codes, ['ACCOUNT_TAKEOVER', 'MULE_ACTIVITY']); // eval order, deduped
+  assert.deepEqual(r.body.reason_codes, ['MULE_ACTIVITY']); // only reasons from rules with winning decision (DECLINE)
   assert.deepEqual(r.body.actions, [{ type: 'FREEZE', account_id: 'A-1' }]); // any matched DECLINE had freeze:true
 });
 

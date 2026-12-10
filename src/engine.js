@@ -184,16 +184,20 @@ function ruleDecision(s, ev, t, balance) {
 }
 
 /**
- * How several matched rules combine (ASSUMPTION A1, the statement is silent):
- * the most severe decision wins (DECLINE > HOLD > APPROVE); reason_codes are the distinct
- * non-NONE reasons of the matched rules in evaluation order; no match -> the default.
+ * Combine several matched rules: strictest decision wins (DECLINE > HOLD > APPROVE);
+ * reason_codes are the distinct non-NONE reasons in evaluation order ONLY from matched
+ * rules whose decision equals the winning decision; no match -> the default.
  */
 function combine(dflt, matched) {
   if (matched.length === 0) return { decision: dflt.decision, reasons: [dflt.reason] };
   let decision = 'APPROVE';
   for (const r of matched) if (SEVERITY[r.then.decision] > SEVERITY[decision]) decision = r.then.decision;
   const reasons = [];
-  for (const r of matched) if (r.then.reason !== 'NONE' && !reasons.includes(r.then.reason)) reasons.push(r.then.reason);
+  for (const r of matched) {
+    if (r.then.decision === decision && r.then.reason !== 'NONE' && !reasons.includes(r.then.reason)) {
+      reasons.push(r.then.reason);
+    }
+  }
   return { decision, reasons: reasons.length ? reasons : ['NONE'] };
 }
 
