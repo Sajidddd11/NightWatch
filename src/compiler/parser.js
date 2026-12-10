@@ -44,7 +44,7 @@ function extractOutcome(text) {
   if (fre.test(s)) { freeze = true; s = s.replace(fre, ' '); }
 
   let stop = null;
-  const stopRe = /\b(?:and\s+)?(?:also\s+)?don'?t check any further rules\b/g;
+  const stopRe = /\b(?:and\s+)?(?:also\s+)?(?:don'?t|do not) check any further rules\b/g;
   const contRe = /\b(?:and\s+)?(?:also\s+)?keep checking the rest\b/g;
   if (stopRe.test(s)) { stop = true; s = s.replace(stopRe, ' '); }
   if (contRe.test(s)) { stop = stop === true ? null : false; s = s.replace(contRe, ' '); }
@@ -53,7 +53,7 @@ function extractOutcome(text) {
 }
 
 // ---- condition text clean-up --------------------------------------------------------------------
-const LEAD = /^(?:(?:if|when|whenever|then|once|and|but|so|provided that|given that|in case|where|as soon as)\b[\s,]*)+/;
+const LEAD = /^(?:(?:if|when|whenever|then|once|and|but|so|provided that|given that|in case|where|as soon as|do this|do that|do so|this applies|apply this)\b[\s,]*)+/;
 const TRAIL = /[\s,;:]*\b(?:when|if|whenever|and|then|once|but|so|provided that|given that|in case)\s*$/;
 const JUNK = /^(?:that|this|it|all of that|all of those|everything|they)\s+(?:matches|match|happens|holds|is true|is met|applies|comes together)$/;
 
@@ -105,7 +105,7 @@ class CondParser {
   // "…before this one, including this one, is 3 or more": a comma followed by a participle/verb
   // continues the same clause; any other comma separates clauses.
   commaInsideAtom(k) {
-    return /^(?:including|counting|which|that|is|are|was|were|has|have|had|being|with|taken|where|while|whose|ignoring|when counting|excluding|not counting)$/.test(this.w[k + 1] || '');
+    return /^(?:including|counting|which|that|is|are|was|were|has|have|had|being|with|taken|where|while|whose|ignoring|when counting|excluding|not counting|sent|made|taken|used|done|paid|from|by|to|over|across|among|in|on|at|for|of|within|during)$/.test(this.w[k + 1] || '');
   }
 
   isConnector(k) {

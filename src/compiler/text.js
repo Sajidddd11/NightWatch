@@ -45,6 +45,12 @@ export function preprocess(raw) {
 
   s = s.toLowerCase();
 
+  // "is missing or null" and unions of event kinds ("logins or transfers") contain a bare
+  // "or"/"and" that must not be read as a connector between two conditions.
+  s = s.replace(/\bis missing or null\b/g, 'is missing');
+  const KIND = '(?:log(?:ged)? ?-?in|logins?|transfers?|(?:mfs )?cash-?outs?|card payments?|bill payments?)';
+  s = s.replace(new RegExp(`\\b(${KIND}) (or|and) ((?:sent |made |did |performed )?${KIND})`, 'g'), '$1 _$2_ $3');
+
   // 3. empty groups / lists, said in words (Rule Language §1.7, "Lists")
   s = s.replace(/\ball of an empty list of conditions(?:\s+are met)?(?:\s*,?\s*which is always true)?/g, ` ${OPEN}g0${CLOSE} `);
   s = s.replace(/\bany one of an empty list of conditions(?:\s*,?\s*which is never true)?/g, ` ${OPEN}g1${CLOSE} `);
