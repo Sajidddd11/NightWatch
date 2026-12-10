@@ -1,0 +1,268 @@
+[
+ {
+  "text": "If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.",
+  "compiled": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.mins_since_sim_swap",
+      "op": "lte",
+      "value": 60
+     },
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "any": [
+       {
+        "fact": "event.amount",
+        "op": "gte",
+        "value": 50000
+       },
+       {
+        "fact": "f.out_count_10m",
+        "op": "gte",
+        "value": 1
+       }
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Hold it as mule activity and keep checking the rest when both of these are true: the number of different accounts that sent transfers to the same payee in the 30 minutes before this one, counting this one, is 3 or more, and the amount is more than 5000 Taka.",
+  "compiled": {
+   "when": {
+    "all": [
+     {
+      "fact": "f.cp_senders_30m",
+      "op": "gte",
+      "value": 3
+     },
+     {
+      "fact": "event.amount",
+      "op": "gt",
+      "value": 5000
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the customer is elderly and the payee has never been paid before, and the amount is more than 20000 Taka, hold it for the analysts as a social engineering scam, and keep checking the rest.",
+  "compiled": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.customer.segment",
+      "op": "eq",
+      "value": "ELDERLY"
+     },
+     {
+      "fact": "counterparty.is_new",
+      "op": "eq",
+      "value": true
+     },
+     {
+      "fact": "event.amount",
+      "op": "gt",
+      "value": 20000
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the number of card payments of at most 100 Taka by the same card in the 10 minutes before this one is 3 or more, then decline it as card testing and don't check any further rules.",
+  "compiled": {
+   "when": {
+    "fact": "f.small_card_10m",
+    "op": "gte",
+    "value": 3
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "CARD_TESTING",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "Decline it as a dormant reactivation, freeze the account, and don't check any further rules, when all of these hold: the customer was last active 180 days ago or more; the amount is at least 40 percent of the customer's average monthly outgoing amount.",
+  "compiled": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.customer.last_active_days",
+      "op": "gte",
+      "value": 180
+     },
+     {
+      "fact": "txn.amount_pct_of_monthly_avg",
+      "op": "gte",
+      "value": 40
+     }
+    ]
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "DORMANT_REACTIVATION",
+    "freeze": true
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If the memo contains any of these, ignoring case: \"urgent\", \"gift card\", and the merchant country is something other than \"BD\", then hold it as a social engineering scam and keep checking the rest.",
+  "compiled": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.memo",
+      "op": "contains_any",
+      "value": [
+       "urgent",
+       "gift card"
+      ]
+     },
+     {
+      "fact": "event.merchant.country",
+      "op": "neq",
+      "value": "BD"
+     }
+    ]
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "SOCIAL_ENGINEERING_SCAM",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "Approve it with no fraud reason and don't check any further rules if the customer is aged 60 or more and the rail is one of these: NPSB, BEFTN.",
+  "compiled": {
+   "when": {
+    "all": [
+     {
+      "fact": "event.customer.age_band",
+      "op": "eq",
+      "value": "60+"
+     },
+     {
+      "fact": "event.rail",
+      "op": "in",
+      "value": [
+       "NPSB",
+       "BEFTN"
+      ]
+     }
+    ]
+   },
+   "then": {
+    "decision": "APPROVE",
+    "reason": "NONE",
+    "freeze": false
+   },
+   "stop": true
+  }
+ },
+ {
+  "text": "If it is not the case that both the customer first paid this payee 30 days ago or less and the payee has been confirmed as a fraudster, then hold it as mule activity and keep checking the rest.",
+  "compiled": {
+   "when": {
+    "not": {
+     "all": [
+      {
+       "fact": "counterparty.first_seen_days",
+       "op": "lte",
+       "value": 30
+      },
+      {
+       "fact": "counterparty.confirmed_fraud",
+       "op": "eq",
+       "value": true
+      }
+     ]
+    }
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the total amount of outgoing payments (transfers, MFS cash-outs, card payments or bill payments) from the same account in the 30 minutes before this one, including this one, is 100000 Taka or more, hold it as an account takeover, and keep checking the rest.",
+  "compiled": {
+   "when": {
+    "fact": "f.out_sum_30m_inc",
+    "op": "gte",
+    "value": 100000
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "ACCOUNT_TAKEOVER",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If the number of different MFS agents the account cashed out with in the 90 minutes before this one, counting this one, is 3 or more, hold it as mule activity, and keep checking the rest.",
+  "compiled": {
+   "when": {
+    "fact": "f.agents_90m",
+    "op": "gte",
+    "value": 3
+   },
+   "then": {
+    "decision": "HOLD",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ },
+ {
+  "text": "If whether the payee is new equals the number 1, decline it as mule activity and keep checking the rest.",
+  "compiled": {
+   "when": {
+    "fact": "counterparty.is_new",
+    "op": "eq",
+    "value": 1
+   },
+   "then": {
+    "decision": "DECLINE",
+    "reason": "MULE_ACTIVITY",
+    "freeze": false
+   },
+   "stop": false
+  }
+ }
+]

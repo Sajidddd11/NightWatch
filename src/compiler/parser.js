@@ -61,7 +61,7 @@ function cleanCondition(rest) {
   const sentences = rest.split(/(?<=[.!?])\s+/);
   const parts = [];
   for (let sent of sentences) {
-    let t = sent.replace(/[.!?]+\s*$/, '').trim();
+    let t = sent.replace(/[.!?]+\s*$/, '').replace(/;/g, ',').trim();
     for (let i = 0; i < 4; i++) {
       t = t.replace(/^[\s,;:]+|[\s,;:]+$/g, '').replace(LEAD, '').replace(TRAIL, '');
     }
@@ -102,9 +102,16 @@ class CondParser {
     return this.w[k] === 'or' && /^(?:more|less|fewer|greater|higher|lower|above|below)$/.test(this.w[k + 1] || '');
   }
 
+  // "…before this one, including this one, is 3 or more": a comma followed by a participle/verb
+  // continues the same clause; any other comma separates clauses.
+  commaInsideAtom(k) {
+    return /^(?:including|counting|which|that|is|are|was|were|has|have|had|being|with|taken|where|while|whose|ignoring|when counting|excluding|not counting)$/.test(this.w[k + 1] || '');
+  }
+
   isConnector(k) {
     const x = this.w[k];
-    if (x === ',' || x === ':' || x === ';' || x === 'and') return true;
+    if (x === ',') return !this.commaInsideAtom(k);
+    if (x === ':' || x === ';' || x === 'and') return true;
     return x === 'or' && !this.isOrMore(k);
   }
 
@@ -148,6 +155,14 @@ class CondParser {
       this.eat(m[0].split(' ').length);
       return { not: this.expr() };
     }
+    if ((m = /^(?:all of (?:these|the following)|both of these|every one of these|each of these|(?:\w+) (?:things|conditions|checks|tests))\b[^:]*:/.exec(a))) {
+      this.eat(m[0].split(' ').length);
+      return { all: this.list('and', [this.expr()]) };
+    }
+    if ((m = /^(?:any one of (?:these|the following)|any of (?:these|the following)|at least one of (?:these|the following)|one of (?:these|the following))\b[^:]*:/.exec(a))) {
+      this.eat(m[0].split(' ').length);
+      return { any: this.list('or', [this.expr()]) };
+    }
     if (/^both\b/.test(a)) {
       this.eat();
       const x = this.expr();
@@ -162,14 +177,6 @@ class CondParser {
       if (!this.nextSep('or')) throw new ParseError('either ... or ...: "or" not found');
       this.eat(this.nextSep('or'));
       return { any: [x, this.expr()] };
-    }
-    if ((m = /^(?:all of (?:these|the following)|both of these|every one of these|each of these|(?:\w+) (?:things|conditions|checks|tests))\b[^:]*:/.exec(a))) {
-      this.eat(m[0].split(' ').length);
-      return { all: this.list('and', [this.expr()]) };
-    }
-    if ((m = /^(?:any one of (?:these|the following)|any of (?:these|the following)|at least one of (?:these|the following)|one of (?:these|the following))\b[^:]*:/.exec(a))) {
-      this.eat(m[0].split(' ').length);
-      return { any: this.list('or', [this.expr()]) };
     }
     return this.atom();
   }

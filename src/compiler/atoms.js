@@ -97,7 +97,7 @@ function detectTypes(a) {
   }
   if (/\blog(?:ged|ging|s)?[ -]?in|\blogins?\b|\bsign[- ]?ins?\b/.test(t)) types.add('LOGIN');
   if (/\btransfers?\b/.test(t)) types.add('TRANSFER');
-  if (/cash-?outs?/.test(t)) types.add('MFS_CASHOUT');
+  if (/cash(?:ed)?[ -]?outs?\b/.test(t)) types.add('MFS_CASHOUT');
   if (/\bcard\b/.test(t)) types.add('CARD_TXN');
   if (/\bbill payments?\b|\bbills?\b/.test(t)) types.add('BILL_PAY');
   if (/password resets?|\bresets?\b/.test(t)) types.add('PASSWORD_RESET');
@@ -215,7 +215,7 @@ export function parseAtom(raw, ctx) {
   if (/confirmed (?:as )?(?:a )?fraud|fraudster|flagged as (?:a )?fraud/.test(a)) {
     return boolAtom('counterparty.confirmed_fraud', !NEG.test(a), a, ctx);
   }
-  if (/new payee|payee is new|first[- ]time payee|never paid|never sent|not paid (?:this payee |them |it )?before|(?:has|have|had) not paid|payee (?:they|the customer|this customer|it) (?:has|have) not/.test(a)) {
+  if (/new payee|payee is new|first[- ]time payee|never paid|never sent|(?:never|not) (?:yet )?been paid|not paid (?:this payee |them |it )?before|(?:has|have|had) not paid|payee (?:they|the customer|this customer|it) (?:has|have) not/.test(a)) {
     return boolAtom('counterparty.is_new', true, a, ctx);
   }
   if (/(?:has|have|had) (?:already )?paid (?:this payee |them |it |that payee )?before|not a new payee|payee is not new|(?:already|previously) paid|whether the payee is new/.test(a)) {
