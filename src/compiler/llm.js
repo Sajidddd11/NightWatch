@@ -1,5 +1,5 @@
-// OPTIONAL fallback: ask a Gemini model to translate a rule text the parser could not read.
-// Disabled unless GEMINI_API_KEY is set. The answer is validated before use (see `valid`).
+// OPTIONAL fallback: ask an OpenAI model to translate a rule text the parser could not read.
+// Disabled unless OPENAI_API_KEY is set. The answer is validated before use (see `valid`).
 import { FEATURES } from '../features.js';
 import { DECISIONS, REASONS } from '../constants.js';
 
@@ -47,29 +47,40 @@ function valid(r) {
 }
 
 export async function llmCompile(text) {
-  const key = process.env.GEMINI_API_KEY;
+  const key = process.env.OPENAI_API_KEY;
   if (!key) return null;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.0-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+  const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
+  const deadline = Date.now() + 5000; // the whole /decide request must finish within 8 s
+  const body = {
+    model,
+    messages: [
+      { role: 'system', content: 'You compile fraud rule texts into JSON. Reply with one JSON object only.' },
+      { role: 'user', content: prompt(text) },
+    ],
+    response_format: { type: 'json_object' },
+  };
+  // reasoning families (gpt-5*, o*) only accept the default temperature
+  if (!/^(gpt-5|o\d)/.test(model)) body.temperature = 0;
+
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(3500),
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt(text) }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-      }),
-    });
-    if (!res.ok) continue;
-    const data = await res.json();
-    const out = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const left = deadline - Date.now();
+    if (left < 800) break;
     try {
-      const r = JSON.parse(out);
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(left),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) { console.error('openai status', res.status); continue; }
+      const data = await res.json();
+      const r = JSON.parse(data?.choices?.[0]?.message?.content ?? 'null');
       if (valid(r)) {
         return { when: r.when, then: { decision: r.then.decision, reason: r.then.reason, freeze: r.then.decision === 'DECLINE' && !!r.then.freeze }, stop: r.stop };
       }
-    } catch { /* retry */ }
+    } catch (e) {
+      console.error('openai call failed:', e.message);
+    }
   }
   return null;
 }
