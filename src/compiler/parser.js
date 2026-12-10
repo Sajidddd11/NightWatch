@@ -105,7 +105,9 @@ class CondParser {
   // "…before this one, including this one, is 3 or more": a comma followed by a participle/verb
   // continues the same clause; any other comma separates clauses.
   commaInsideAtom(k) {
-    return /^(?:including|counting|which|that|is|are|was|were|has|have|had|being|with|taken|where|while|whose|ignoring|when counting|excluding|not counting|sent|made|taken|used|done|paid|from|by|to|over|across|among|in|on|at|for|of|within|during)$/.test(this.w[k + 1] || '');
+    const nxt = this.w[k + 1] || '';
+    if (nxt === 'not' && /^(?:counting|including)$/.test(this.w[k + 2] || '')) return true;
+    return /^(?:including|included|counting|counted|excluding|excluded|which|that|is|are|was|were|has|have|had|being|with|without|taken|where|while|whose|ignoring|sent|made|used|done|paid|from|by|to|over|across|among|in|on|at|for|of|within|during)$/.test(nxt);
   }
 
   isConnector(k) {

@@ -129,8 +129,8 @@ function featureFrame(a) {
   const hasAgo = /\bminutes?\s+(?:ago|since)\b|\bsince\b.*\b(?:last|latest)\b|\bago\b/.test(t);
 
   let cur = null;
-  const curNoRe = /\b(?:the current event does not count|current event does not count|not counting (?:this|the current) (?:one|event)|excluding (?:this|the current) (?:one|event))\b/;
-  const curYesRe = /\b(?:the current event also counts(?: if it qualifies)?|current event also counts|current event counts|including (?:this|the current) (?:one|event|payment|transfer|cash-?out|transaction|card payment|bill payment)(?:\s+itself)?|counting (?:this|the current) (?:one|event|payment|transfer|cash-?out|transaction|card payment|bill payment)(?:\s+itself)?|this one (?:included|counts|too)|including (?:it|the current one))\b/;
+  const curNoRe = /\b(?:(?:the )?current (?:event|one|transfer|payment) does not count|not counting (?:this|the current) (?:one|event|transfer|payment)|excluding (?:this|the current) (?:one|event|transfer|payment)|with (?:this|the current) (?:one|event|transfer|payment) not counted)\b/;
+  const curYesRe = /\b(?:(?:the )?current (?:event|one|transfer|payment) (?:also )?counts(?: if it qualifies)?|(?:including|counting) (?:this|the current) (?:one|event|payment|transfer|cash-?out|transaction|card payment|bill payment)(?:\s+itself)?|with (?:this|the current) (?:one|event|transfer|payment) (?:also )?counted|this (?:one|event|transfer|payment) (?:included|also counts|counts|too)|including (?:it|the current one))\b/;
   if (curNoRe.test(t)) { cur = false; t = t.replace(curNoRe, ' '); }
   else if (curYesRe.test(t)) { cur = true; t = t.replace(curYesRe, ' '); }
 
@@ -225,6 +225,12 @@ export function parseAtom(raw, ctx) {
   if (!a) throw new ParseError('empty clause');
   if (/\u27e6g0\u27e7/.test(a)) return { all: [] };
   if (/\u27e6g1\u27e7/.test(a)) return { any: [] };
+
+  // ---- explicitly undefined table concepts (scores etc.) -> missing fact --------------------
+  if (/\b(?:risk|trust|credit|fraud) score\b/.test(a)) {
+    const c = comparison(a, ctx, 'any');
+    if (c) return { fact: 'unknown.score', ...c };
+  }
 
   // ---- built-in counterparty facts ---------------------------------------------------------
   if (/beneficiar/.test(a) && /\b(?:minutes?|ago|since)\b/.test(a)) {
